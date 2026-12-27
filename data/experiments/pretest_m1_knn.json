@@ -1,0 +1,171 @@
+{
+  "models": [
+    "WindowKNN-typed-knnlid",
+    "WindowKNN-typed-knn",
+    "WindowKNN-generic-knn"
+  ],
+  "budgets": [
+    5.0,
+    10.0,
+    20.0,
+    50.0
+  ],
+  "results": [
+    {
+      "model": "WindowKNN-typed-knnlid",
+      "budget": 5.0,
+      "f_beta_all": 0.16310977368546586,
+      "recall_all": 0.8552350427350427,
+      "precision_all": 0.1356625089521943,
+      "f_beta_anomalies": 0.06319176200627345,
+      "recall_anomalies": 0.7400318979266348,
+      "precision_anomalies": 0.05143176742054176,
+      "macro_f0.5_all": 0.2728089287368836,
+      "macro_f0.5_anomalies_only": 0.1614105232050698,
+      "n_detections": 1330
+    },
+    {
+      "model": "WindowKNN-typed-knn",
+      "budget": 5.0,
+      "f_beta_all": 0.20977038891189811,
+      "recall_all": 0.7601495726495726,
+      "precision_all": 0.17761946169311504,
+      "f_beta_anomalies": 0.07143888682343959,
+      "recall_anomalies": 0.7719298245614035,
+      "precision_anomalies": 0.058228877424656995,
+      "macro_f0.5_all": 0.3010829476047237,
+      "macro_f0.5_anomalies_only": 0.2363161469458392,
+      "n_detections": 898
+    },
+    {
+      "model": "WindowKNN-generic-knn",
+      "budget": 5.0,
+      "f_beta_all": 0.19355468192263317,
+      "recall_all": 0.7676282051282052,
+      "precision_all": 0.16306710179553016,
+      "f_beta_anomalies": 0.07979283836536684,
+      "recall_anomalies": 0.7703349282296651,
+      "precision_anomalies": 0.06518466232963564,
+      "macro_f0.5_all": 0.3609058856813183,
+      "macro_f0.5_anomalies_only": 0.28632889483154217,
+      "n_detections": 1012
+    },
+    {
+      "model": "WindowKNN-typed-knnlid",
+      "budget": 10.0,
+      "f_beta_all": 0.14404873634015156,
+      "recall_all": 0.8696581196581197,
+      "precision_all": 0.11918738959188925,
+      "f_beta_anomalies": 0.05516259440646958,
+      "recall_anomalies": 0.7814992025518341,
+      "precision_anomalies": 0.04476198590077422,
+      "macro_f0.5_all": 0.256558839433014,
+      "macro_f0.5_anomalies_only": 0.14255238543998017,
+      "n_detections": 1605
+    },
+    {
+      "model": "WindowKNN-typed-knn",
+      "budget": 10.0,
+      "f_beta_all": 0.1949692125631987,
+      "recall_all": 0.7841880341880342,
+      "precision_all": 0.16413710706293166,
+      "f_beta_anomalies": 0.0738639208283651,
+      "recall_anomalies": 0.8421052631578947,
+      "precision_anomalies": 0.06014626338645563,
+      "macro_f0.5_all": 0.27866492875276205,
+      "macro_f0.5_anomalies_only": 0.21506025247724408,
+      "n_detections": 1073
+    },
+    {
+      "model": "WindowKNN-generic-knn",
+      "budget": 10.0,
+      "f_beta_all": 0.1809171775791761,
+      "recall_all": 0.8076923076923077,
+      "precision_all": 0.15152169254813652,
+      "f_beta_anomalies": 0.07419449359585448,
+      "recall_anomalies": 0.8692185007974481,
+      "precision_anomalies": 0.060386485195985176,
+      "macro_f0.5_all": 0.3438897498775657,
+      "macro_f0.5_anomalies_only": 0.26220655620632766,
+      "n_detections": 1155
+    },
+    {
+      "model": "WindowKNN-typed-knnlid",
+      "budget": 20.0,
+      "f_beta_all": 0.14404873634015156,
+      "recall_all": 0.8696581196581197,
+      "precision_all": 0.11918738959188925,
+      "f_beta_anomalies": 0.05516259440646958,
+      "recall_anomalies": 0.7814992025518341,
+      "precision_anomalies": 0.04476198590077422,
+      "macro_f0.5_all": 0.256558839433014,
+      "macro_f0.5_anomalies_only": 0.14255238543998017,
+      "n_detections": 1605
+    },
+    {
+      "model": "WindowKNN-typed-knn",
+      "budget": 20.0,
+      "f_beta_all": 0.1949692125631987,
+      "recall_all": 0.7841880341880342,
+      "precision_all": 0.16413710706293166,
+      "f_beta_anomalies": 0.0738639208283651,
+      "recall_anomalies": 0.8421052631578947,
+      "precision_anomalies": 0.06014626338645563,
+      "macro_f0.5_all": 0.27866492875276205,
+      "macro_f0.5_anomalies_only": 0.21506025247724408,
+      "n_detections": 1073
+    },
+    {
+      "model": "WindowKNN-generic-knn",
+      "budget": 20.0,
+      "f_beta_all": 0.1809171775791761,
+      "recall_all": 0.8076923076923077,
+      "precision_all": 0.15152169254813652,
+      "f_beta_anomalies": 0.07419449359585448,
+      "recall_anomalies": 0.8692185007974481,
+      "precision_anomalies": 0.060386485195985176,
+      "macro_f0.5_all": 0.3438897498775657,
+      "macro_f0.5_anomalies_only": 0.26220655620632766,
+      "n_detections": 1155
+    },
+    {
+      "model": "WindowKNN-typed-knnlid",
+      "budget": 50.0,
+      "f_beta_all": 0.14404873634015156,
+      "recall_all": 0.8696581196581197,
+      "precision_all": 0.11918738959188925,
+      "f_beta_anomalies": 0.05516259440646958,
+      "recall_anomalies": 0.7814992025518341,
+      "precision_anomalies": 0.04476198590077422,
+      "macro_f0.5_all": 0.256558839433014,
+      "macro_f0.5_anomalies_only": 0.14255238543998017,
+      "n_detections": 1605
+    },
+    {
+      "model": "WindowKNN-typed-knn",
+      "budget": 50.0,
+      "f_beta_all": 0.1949692125631987,
+      "recall_all": 0.7841880341880342,
+      "precision_all": 0.16413710706293166,
+      "f_beta_anomalies": 0.0738639208283651,
+      "recall_anomalies": 0.8421052631578947,
+      "precision_anomalies": 0.06014626338645563,
+      "macro_f0.5_all": 0.27866492875276205,
+      "macro_f0.5_anomalies_only": 0.21506025247724408,
+      "n_detections": 1073
+    },
+    {
+      "model": "WindowKNN-generic-knn",
+      "budget": 50.0,
+      "f_beta_all": 0.1809171775791761,
+      "recall_all": 0.8076923076923077,
+      "precision_all": 0.15152169254813652,
+      "f_beta_anomalies": 0.07419449359585448,
+      "recall_anomalies": 0.8692185007974481,
+      "precision_anomalies": 0.060386485195985176,
+      "macro_f0.5_all": 0.3438897498775657,
+      "macro_f0.5_anomalies_only": 0.26220655620632766,
+      "n_detections": 1155
+    }
+  ]
+}

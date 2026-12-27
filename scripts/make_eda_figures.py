@@ -1,11 +1,12 @@
-"""Generate clean, minimal EDA figures for the paper (anomaly vs. rare-event examples
+"""Generate clean, minimal EDA figures for the docs (anomaly vs. rare-event examples
 over time, and event-duration distributions), in a monochromatic-first, colorblind-safe
 pastel style. Saves PDF (for LaTeX \\includegraphics) and PNG (for quick viewing) into
-paper/figures/.
+docs/figures/.
 """
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -87,8 +88,8 @@ def fig_examples_over_time(data, anoms, rare):
 
     fig.suptitle("A real anomaly runs longer than a rare event", fontsize=9.5, color=INK, y=1.0)
     fig.tight_layout(rect=(0, 0, 1, 0.96))
-    fig.savefig("paper/figures/eda_examples.pdf", bbox_inches="tight")
-    fig.savefig("paper/figures/eda_examples.png", dpi=220, bbox_inches="tight")
+    fig.savefig("docs/figures/eda_examples.pdf", bbox_inches="tight")
+    fig.savefig("docs/figures/eda_examples.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -114,8 +115,8 @@ def fig_duration_distribution(anoms, rare):
     ax.legend(frameon=False, fontsize=7.5, loc="upper left")
     _clean_axes(ax)
     fig.tight_layout()
-    fig.savefig("paper/figures/eda_duration_hist.pdf", bbox_inches="tight")
-    fig.savefig("paper/figures/eda_duration_hist.png", dpi=220, bbox_inches="tight")
+    fig.savefig("docs/figures/eda_duration_hist.pdf", bbox_inches="tight")
+    fig.savefig("docs/figures/eda_duration_hist.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -168,19 +169,20 @@ def fig_generalization_slope():
     ax.yaxis.grid(True, color=GRID, linewidth=0.7, zorder=0)
     ax.set_axisbelow(True)
     fig.tight_layout()
-    fig.savefig("paper/figures/mission1_slope.pdf", bbox_inches="tight")
-    fig.savefig("paper/figures/mission1_slope.png", dpi=220, bbox_inches="tight")
+    fig.savefig("docs/figures/mission1_slope.pdf", bbox_inches="tight")
+    fig.savefig("docs/figures/mission1_slope.png", dpi=220, bbox_inches="tight")
     plt.close(fig)
 
 
 def main():
+    Path("docs/figures").mkdir(parents=True, exist_ok=True)
     data = load_benchmark_data(mission=2)
     anoms = anomalies_only(data.events)
     rare = data.events.filter(pl.col("Category") == "rare event")
     fig_examples_over_time(data, anoms, rare)
     fig_duration_distribution(anoms, rare)
     fig_generalization_slope()
-    print("wrote paper/figures/{eda_examples,eda_duration_hist,mission1_slope}.{pdf,png}")
+    print("wrote docs/figures/{eda_examples,eda_duration_hist,mission1_slope}.{pdf,png}")
 
 
 if __name__ == "__main__":

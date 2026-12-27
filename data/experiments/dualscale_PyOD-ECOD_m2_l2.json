@@ -1,0 +1,65 @@
+{
+  "models": [
+    "DualScale-PyOD-ECOD"
+  ],
+  "budgets": [
+    5.0,
+    10.0,
+    20.0,
+    50.0
+  ],
+  "results": [
+    {
+      "model": "DualScale-PyOD-ECOD",
+      "budget": 5.0,
+      "f_beta_all": 0.32209141807341457,
+      "recall_all": 0.2683060109289617,
+      "precision_all": 0.3390849058983187,
+      "f_beta_anomalies": 0.04817143804163881,
+      "recall_anomalies": 0.0967741935483871,
+      "precision_anomalies": 0.04279786183613608,
+      "macro_f0.5_all": 0.3277182398615449,
+      "macro_f0.5_anomalies_only": 0.10318840322313848,
+      "n_detections": 696
+    },
+    {
+      "model": "DualScale-PyOD-ECOD",
+      "budget": 10.0,
+      "f_beta_all": 0.2831223060048356,
+      "recall_all": 0.382695810564663,
+      "precision_all": 0.26583070385519875,
+      "f_beta_anomalies": 0.03113529119777707,
+      "recall_anomalies": 0.11290322580645161,
+      "precision_anomalies": 0.026362212987809754,
+      "macro_f0.5_all": 0.3198880977773265,
+      "macro_f0.5_anomalies_only": 0.1033787370127447,
+      "n_detections": 1197
+    },
+    {
+      "model": "DualScale-PyOD-ECOD",
+      "budget": 20.0,
+      "f_beta_all": 0.24416242759956613,
+      "recall_all": 0.49754098360655735,
+      "precision_all": 0.2165874992885834,
+      "f_beta_anomalies": 0.03356396702783138,
+      "recall_anomalies": 0.16666666666666666,
+      "precision_anomalies": 0.027978038371135747,
+      "macro_f0.5_all": 0.2819527721672093,
+      "macro_f0.5_anomalies_only": 0.09799255062551494,
+      "n_detections": 1987
+    },
+    {
+      "model": "DualScale-PyOD-ECOD",
+      "budget": 50.0,
+      "f_beta_all": 0.1885245686196587,
+      "recall_all": 0.6678506375227686,
+      "precision_all": 0.15984398349298312,
+      "f_beta_anomalies": 0.037449751474945815,
+      "recall_anomalies": 0.25806451612903225,
+      "precision_anomalies": 0.03085533269944157,
+      "macro_f0.5_all": 0.23734762235704743,
+      "macro_f0.5_anomalies_only": 0.09474814770076007,
+      "n_detections": 3581
+    }
+  ]
+}

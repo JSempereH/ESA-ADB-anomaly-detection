@@ -455,8 +455,23 @@ def run_walk_forward(
     full_history: bool = False,
     return_records: bool = False,
     verbose: bool = True,
+    calib_source: str = "holdout",
+    pretest: bool = False,
 ) -> dict | tuple[dict, dict]:
-    """`full_history=False` (default, every existing logged run): folds only cover
+    """`calib_source="holdout"` (default, every logged run): the threshold is calibrated on the
+    last third of the training month. `"prev_eval"` (budget mode only): the threshold is
+    calibrated on the PREVIOUS fold's evaluation scores instead. Scores inflate with the
+    staleness of the fit window (the holdout sits 0-10 days after the fit rows, the evaluation
+    month 10-40 days after), so a holdout threshold is too low for the evaluation month; the
+    previous fold's evaluation month was scored at the same staleness, is fully in the past
+    when the threshold is needed, and uses no labels. The first fold (and any fold after a
+    skipped one) falls back to the holdout.
+
+    `pretest=True`: walk only the mission's first half (`train_start -> test_start`), the
+    period every other run leaves unevaluated. It serves as an independent replication set
+    for models that were shortlisted by looking at the test-period results.
+
+    `full_history=False` (default, every existing logged run): folds only cover
     `config.split.test_start -> test_end` -- the mission's first half (`train_start ->
     test_start`, the paper's own train+val period) is never walked forward, so the
     `online` variant's persisted model is "born" already mid-mission with zero prior
@@ -475,10 +490,11 @@ def run_walk_forward(
     need_refit = "refit" in variants or "hybrid" in variants
     need_online = "online" in variants or "hybrid" in variants
 
-    fold_start = data.config.split.train_start if full_history else data.config.split.test_start
+    fold_start = data.config.split.train_start if (full_history or pretest) else data.config.split.test_start
+    fold_end = data.config.split.test_start if pretest else data.config.split.test_end
     folds = list(
         generate_walk_forward_folds(
-            fold_start, data.config.split.test_end,
+            fold_start, fold_end,
             step_months=step_months, step_weeks=step_weeks,
             window="sliding", sliding_window_months=step_months, sliding_window_weeks=step_weeks,
         )
@@ -488,6 +504,19 @@ def run_walk_forward(
     step_desc = f"{step_weeks}w" if step_weeks else f"{step_months}mo"
     if verbose:
         print(f"walk-forward: {len(folds)} folds of {step_desc}, models={list(runners)}, calibration={calibration}")
+
+    assert calib_source in ("holdout", "prev_eval")
+    assert calib_source == "holdout" or calibration == "budget", "prev_eval needs label-free budget calibration"
+    prev_eval: dict[tuple[str, str], tuple[int, np.ndarray, np.ndarray]] = {}
+
+    def _threshold(name, variant, fold_index, calib_s, calib_y, eval_s):
+        cs, ct = calib_s, calib_times
+        if calib_source == "prev_eval":
+            prev = prev_eval.get((name, variant))
+            if prev is not None and prev[0] == fold_index - 1:
+                cs, ct = prev[1], prev[2]
+            prev_eval[(name, variant)] = (fold_index, eval_s, eval_times)
+        return _calibrate(cs, ct, calib_y, data.events, pp, calibration, alarm_budget, max_alarm_time_fraction)
 
     records: dict[str, dict[str, list[dict]]] = {name: {v: [] for v in variants} for name in runners}
     t_start = time.time()
@@ -519,11 +548,11 @@ def run_walk_forward(
             preds: dict[str, np.ndarray] = {}
             if need_refit:
                 calib_s, eval_s = runner.refit_scores(fit_values, calib_values, eval_values)
-                thr, alpha = _calibrate(calib_s, calib_times, calib_y, data.events, pp, calibration, alarm_budget, max_alarm_time_fraction)
+                thr, alpha = _threshold(name, "refit", fold.fold_index, calib_s, calib_y, eval_s)
                 preds["refit"] = _predict(eval_s, thr, alpha, pp)
             if need_online:
                 calib_s, eval_s = runner.online_scores(fit_values, calib_values, eval_values)
-                thr, alpha = _calibrate(calib_s, calib_times, calib_y, data.events, pp, calibration, alarm_budget, max_alarm_time_fraction)
+                thr, alpha = _threshold(name, "online", fold.fold_index, calib_s, calib_y, eval_s)
                 preds["online"] = _predict(eval_s, thr, alpha, pp)
             if "hybrid" in variants:
                 # AND of the two variants' post-processed alarms, re-fused/re-filtered:
@@ -565,7 +594,7 @@ def run_walk_forward(
                     "supervision": _supervision_descriptor(calibration, fit_on_all_rows),
                     "merge_gap_rows": pp.merge_gap_rows, "min_duration_rows": pp.min_duration_rows,
                     "smooth_alphas": [a for a in pp.smooth_alphas], "n_channels": len(data.target_channels),
-                    "full_history": full_history,
+                    "full_history": full_history, "calib_source": calib_source, "eval_period": "pretest" if pretest else "main",
                 } | runners[name].run_config(),
                 metrics=agg,
                 dataset_scope={"n_folds": agg["n_folds"], "test_start": str(fold_start), "test_end": str(data.config.split.test_end)},

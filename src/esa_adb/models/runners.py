@@ -1152,7 +1152,17 @@ def _chronos():
     return ChronosResidualDetector()
 
 
+def _window_knn(features: str, score: str):
+    def make():
+        from esa_adb.models.lightweight.window_knn import WindowKNN
+
+        return WindowKNN(features=features, score=score)
+
+    return make
+
+
 FACTORY_MODELS = {
+    **{f"WindowKNN-{f}-{k}": _window_knn(f, k) for f in ("generic", "typed") for k in ("knn", "lid", "knnlid")},
     "ChronosResidual": _chronos,
     "VARMahalanobis": VARMahalanobis,
     "HotellingPCA": HotellingPCA,
@@ -1220,6 +1230,94 @@ class CUSUMRunner(ScoreRunner):
 
     def run_config(self) -> dict:
         return {"cusum_k": self.k, "cusum_z_cap": self.z_cap, "cusum_base": self.base.name, "cusum_ref": "previous out-of-sample chunk"}
+
+
+class DualScaleRunner(ScoreRunner):
+    """Two time scales + self-exclusion of the base detector's own worst fit rows.
+
+    * short scale: the base detector fitted on the current fit window only (the usual
+      behaviour);
+    * long scale: a second instance fitted on the last `long_chunks` fit windows
+      (each thinned to `max_rows_per_chunk` rows by striding), so it remembers regimes
+      that the short window has already forgotten;
+    * each scale's score is standardized robustly (median/MAD) against the previous
+      OUT-OF-SAMPLE chunk it scored (same rule as `CUSUMRunner`, never against fit rows),
+      and the rows are combined with `combine` (default "min": alarm only if the row is
+      novel to BOTH scales, i.e. a regime seen within the long memory is not alarming;
+      "max" and "mean" exist for the ablation, not as tuned choices);
+    * self-exclusion (online path only): before updating, the previous model scores the
+      incoming fit window and the worst `exclude_q` fraction of rows is dropped from the
+      fit, so past anomalies are not absorbed into "normal". Unsupervised -- no labels.
+      Only meaningful for row-wise detectors (copulas, ECOD, ...): dropping rows would
+      break the temporal context of sequential models.
+
+    `exclude_q=0` and `use_long=False` reproduce the base detector up to the (monotone)
+    standardization. `refit_scores` has no previous model, so it applies neither
+    self-exclusion nor the cross-chunk reference chain."""
+
+    def __init__(self, make_base, exclude_q: float = 0.01, long_chunks: int = 6,
+                 max_rows_per_chunk: int = 40_000, use_long: bool = True, combine: str = "min", name: str | None = None):
+        super().__init__()
+        self.short, self.long = make_base(), (make_base() if use_long else None)
+        self.exclude_q, self.long_chunks, self.max_rows_per_chunk = exclude_q, long_chunks, max_rows_per_chunk
+        assert combine in ("min", "max", "mean")
+        self.combine = combine
+        self.buffer: list[np.ndarray] = []
+        self.refs: dict[str, tuple[float, float] | None] = {"short": None, "long": None}
+        self.name = name or f"DualScale-{self.short.name}"
+        self._fitted = False
+
+    _robust_ref = staticmethod(CUSUMRunner._robust_ref)
+
+    def _thin(self, x: np.ndarray) -> np.ndarray:
+        stride = max(1, int(np.ceil(len(x) / self.max_rows_per_chunk)))
+        return x[::stride]
+
+    def _kept(self, fit_values: np.ndarray) -> np.ndarray:
+        if not self._fitted or self.exclude_q <= 0:
+            return fit_values
+        s = self.short.score_rows(fit_values)
+        return fit_values[s <= np.quantile(s, 1.0 - self.exclude_q)]
+
+    def update(self, fit_values):
+        kept = self._kept(fit_values)
+        self.short.update(kept)
+        if self.long is not None:
+            self.buffer = (self.buffer + [self._thin(kept)])[-self.long_chunks:]
+            self.long.update(np.concatenate(self.buffer))
+        self._fitted = True
+
+    def _combine(self, zs: list[np.ndarray]) -> np.ndarray:
+        if len(zs) == 1:
+            return zs[0]
+        return {"min": np.minimum.reduce, "max": np.maximum.reduce, "mean": lambda a: np.mean(a, axis=0)}[self.combine](zs)
+
+    def _z(self, key: str, scores: np.ndarray) -> np.ndarray:
+        new_ref = self._robust_ref(scores)
+        ref = self.refs[key] or new_ref
+        self.refs[key] = new_ref
+        return (scores - ref[0]) / ref[1]
+
+    def score_rows(self, values):
+        z = self._z("short", self.short.score_rows(values))
+        if self.long is not None:
+            z = self._combine([z, self._z("long", self.long.score_rows(values))])
+        return z
+
+    def refit_scores(self, fit_values, calib_values, eval_values):
+        pairs = [self.short.refit_scores(fit_values, calib_values, eval_values)]
+        if self.long is not None:
+            self.buffer = (self.buffer + [self._thin(fit_values)])[-self.long_chunks:]
+            pairs.append(self.long.refit_scores(np.concatenate(self.buffer), calib_values, eval_values))
+        zs = []
+        for calib_s, eval_s in pairs:
+            ref = self._robust_ref(calib_s)
+            zs.append(((calib_s - ref[0]) / ref[1], (eval_s - ref[0]) / ref[1]))
+        return self._combine([z[0] for z in zs]), self._combine([z[1] for z in zs])
+
+    def run_config(self) -> dict:
+        return {"dual_base": self.short.name, "dual_exclude_q": self.exclude_q, "dual_combine": self.combine, "dual_long_chunks": self.long_chunks if self.long is not None else 0,
+                "dual_max_rows_per_chunk": self.max_rows_per_chunk, "dual_ref": "previous out-of-sample chunk"}
 
 
 def build_runners(
@@ -1312,6 +1410,12 @@ def build_runners(
         elif name.startswith("CUSUM-"):
             base = name.removeprefix("CUSUM-")
             runners[name] = CUSUMRunner(build_runners([base], n_channels, channel_groups, spec, ae_replay_rows, ae_online_epochs, ae_online_lr, ae_seed)[base])
+        elif name.startswith("DualScale-"):
+            base = name.removeprefix("DualScale-")
+            runners[name] = DualScaleRunner(
+                lambda: build_runners([base], n_channels, channel_groups, spec, ae_replay_rows, ae_online_epochs, ae_online_lr, ae_seed)[base],
+                name=name,
+            )
         elif name == "PLDAAutoencoder":
             runners[name] = PLDAAutoencoderRunner(n_channels, seed=ae_seed)
         elif name in ROCA_NU:

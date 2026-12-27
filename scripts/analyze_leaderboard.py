@@ -28,13 +28,15 @@ ROOT = Path(__file__).resolve().parent.parent
 BUDGETS = (5.0, 10.0, 20.0, 50.0)
 
 
-def load_runs(mission: int) -> dict[tuple[str, float], dict]:
+def load_runs(mission: int, period: str = "main") -> dict[tuple[str, float], dict]:
     """Latest FULL L2 run (>=40 folds, per-fold anomalies-only fields present) per
     (model, budget). Partial runs (4-6 folds) are smoke tests and must never be mixed in."""
     runs: dict[tuple[str, float], dict] = {}
     for line in (ROOT / "data/experiments/results.jsonl").read_text().splitlines():
         x = json.loads(line)
         c, m = x["config"], x["metrics"]
+        if c.get("eval_period", "main") != period:
+            continue
         if x["mission"] != mission or c.get("calibration") != "budget" or not c.get("fit_on_all_rows"):
             continue
         if m.get("n_folds", 0) < 40 or "folds" not in m or "f_beta_anomalies_only" not in m["folds"][0]:
@@ -44,6 +46,8 @@ def load_runs(mission: int) -> dict[tuple[str, float], dict]:
         # month-long alarm (invalid). The fixed version records `cusum_ref`; drop the older rows.
         if name.startswith("CUSUM-") and "cusum_ref" not in c:
             continue
+        if c.get("calib_source") == "prev_eval":
+            name += "@prev-eval"  # threshold from the previous fold's evaluation scores; a different protocol
         key = (name, float(c["alarm_budget"]))
         if key not in runs or x["timestamp"] > runs[key]["timestamp"]:
             runs[key] = x

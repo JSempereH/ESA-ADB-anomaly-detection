@@ -39,12 +39,13 @@ keeps most of the timeline in alarm. Several current models already sit at 20-40
 
 ## Not finished
 
-1. **Fixed CUSUM sweep incomplete**: budgets 5 and 10 done for all three bases; budget 20 done only for TCopula,
-   budget 50 done for none. Rerun:
-   `python scripts/run_l2_budget_sweep.py --models CUSUM-TCopulaDetector,CUSUM-KalmanLocalTrend,CUSUM-PyOD-ECOD --output data/experiments/cusum_fixed_l2.json`
-   The CUSUM-ECOD / CUSUM-Kalman rows currently ahead of the copulas (0.22 / 0.17 over 2 budgets) still keep
-   40-58% of the time in alarm, so they are probably the same degenerate regime. Do not trust them until
-   the remaining budgets run and the time-in-alarm is understood.
+1. **Fixed CUSUM sweep: done, negative.** All four budgets ran. CUSUM-ECOD 0.223, CUSUM-Kalman 0.170,
+   CUSUM-TCopula 0.054 (mean over budgets) with 58 / 41 / 74 % of the time in alarm: degenerate detectors, not
+   improvements. Reported in `paper/draft.md` section 5.5.
+1b. **Copula failure on Mission 1: diagnosed** (`docs/copula_failure_analysis.md`): threshold transfer under
+   month-to-month drift (PIT saturation), not the copula and not dimensionality. `DualScale-*` (min, q=1 %, 6 chunks)
+   did not fix it on Mission 2 (GaussianCopula 0.136 -> 0.049, 70 % time in alarm; ECOD unchanged). Not run on
+   Mission 1. Open: a calibration that survives drift (out-of-sample thresholds or a reference longer than one month).
 2. **Chronos zero-shot sweep not run to completion** (was at fold 14/41, ~130 s/fold, budget 20 only). Rerun:
    `python scripts/run_l2_budget_sweep.py --models ChronosResidual --budgets 20 --output data/experiments/chronos_l2.json`
    (about 1.6 h; run alone, it needs ~1 GB RAM and does not mix well with parallel jobs).

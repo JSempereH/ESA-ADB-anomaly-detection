@@ -27,7 +27,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--models", required=True, help="comma-separated model names (build_runners keys)")
     parser.add_argument("--budgets", default="5,10,20,50")
     parser.add_argument("--max-folds", type=int, default=None)
-    parser.add_argument("--full-history", action="store_true", default=True)
+    parser.add_argument("--full-history", action="store_true", default=True, help="kept for compatibility; see --history")
+    parser.add_argument("--history", choices=["auto", "full", "test", "pretest"], default="auto",
+                        help="auto: full history for Mission 2, test period for Mission 1 (the logged protocols)")
+    parser.add_argument("--calib-source", choices=["holdout", "prev_eval"], default="holdout",
+                        help="holdout: threshold from the last third of the training month (default, all logged runs); "
+                             "prev_eval: threshold from the previous fold's evaluation scores (age-matched)")
     parser.add_argument("--tag", default="")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mlflow", action="store_true")
@@ -38,13 +43,20 @@ def main() -> None:
     args = parse_args()
     model_names = [m for m in args.models.split(",") if m]
     budgets = [float(b) for b in args.budgets.split(",")]
-    data = load_benchmark_data(args.mission, args.config_dir)
+    try:
+        data = load_benchmark_data(args.mission, args.config_dir)
+    except FileNotFoundError:  # raw/interim not on disk: rebuild everything from data/processed
+        from _processed_loader import load_from_processed
+
+        data = load_from_processed(args.mission, args.config_dir)
+    full_history = args.history == "full" or (args.history == "auto" and args.mission == 2)
+    pretest = args.history == "pretest"
 
     rows = []
     for budget in budgets:
         summary = run_walk_forward(
             data, model_names, variants=("online",), calibration="budget", alarm_budget=budget,
-            fit_on_all_rows=True, full_history=True, max_folds=args.max_folds,
+            fit_on_all_rows=True, full_history=full_history, max_folds=args.max_folds, calib_source=args.calib_source, pretest=pretest,
             tag=args.tag or f"L2 budget sweep ({budget}/mo)", mlflow=args.mlflow,
         )
         for name in model_names:

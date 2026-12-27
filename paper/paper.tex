@@ -1,0 +1,164 @@
+\documentclass[9pt,twocolumn]{extarticle}
+\usepackage[margin=1.4cm,columnsep=0.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[sfdefault]{noto}
+\usepackage{balance}
+
+\definecolor{inkgray}{HTML}{2b2b33}
+\definecolor{kalmanblue}{HTML}{0072b2}
+\definecolor{copulaorange}{HTML}{d55e00}
+
+\titlespacing*{\section}{0pt}{6pt}{3pt}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+\setlist[itemize]{leftmargin=1em,itemsep=1pt,topsep=2pt}
+\setlength{\columnsep}{0.5cm}
+\pagestyle{empty}
+
+\begin{document}
+\twocolumn[
+  \begin{center}
+    {\large\textbf{Fully Unsupervised Online Anomaly Detection for Spacecraft Telemetry}}
+
+    \vspace{0.4em}
+    {\small Javier Sempere, with Claude (Anthropic)}
+  \end{center}
+  \vspace{0.6em}
+  \noindent\textbf{Abstract.} We test anomaly detection on real spacecraft telemetry (ESA-ADB, Mission 2: 47 channels). The rule is strict: the model never sees a label, not even to pick a threshold. We score two things that the field usually mixes up: catching \emph{rare but normal} events, and catching \emph{real anomalies}. These are very different problems. Across 37 model families, the best single model is a Student-t copula on rank-transformed channels (F0.5 = 0.160 on real anomalies). This beats a 5-model ensemble and every deep model we tried. But it has a problem: moved to a second spacecraft (Mission 1), both copula models lose most of their score. Simple Kalman filters do not. They get \emph{better} on the new spacecraft. We also found and fixed a timing bug in our own delayed-label experiment, and we show why one of our deep models (RoCA, full version) almost never flags a real anomaly even though its scores are not broken. We report what worked, what did not, and why.
+  \vspace{1.0em}
+]
+
+\section{Introduction}
+A new satellite has no history of anomalies. Day one, there are no labels. Most published anomaly detection work still tunes a threshold, or even a whole model, against labels that would not exist yet in this setting. We study the harder, more honest version: fit on raw, unfiltered data, pick a threshold from an operator's alarm budget alone, and only use labels afterward, to grade the result.
+
+ESA's own benchmark (ESA-ADB) reports that every method it tested scores F0.5 $\leq$ 0.001 on real anomalies specifically, once rare-but-normal events are set aside. That is the gap we work in.
+
+We make three contributions. First, a working catalog of 37 model families under one protocol, including several new ones (a Student-t copula score, three Kalman extensions, a drift-aware isolation forest). Second, a second-spacecraft check that most of this literature skips: does a model that wins on Mission 2 still win on Mission 1? Third, two negative results explained in enough depth to be useful: why a delayed-label experiment's headline number was not stable, and why a strong-looking deep model (RoCA, full architecture) almost never catches a real anomaly.
+
+\section{Data and the two metrics}
+ESA-ADB Mission 2 has 47 channels at 18-second resolution, about three years. Two kinds of labeled segments exist: \emph{rare events} (10{,}981 of them; unusual but expected spacecraft behavior) and \emph{anomalies} (186 of them; real problems an operator should act on). Rare events outnumber anomalies 60 to 1. A model tuned to catch "anything unusual" will mostly learn to catch rare events, because there are so many more of them. We report both numbers everywhere: \textbf{all-events F0.5} (the usual, rare-event-dominated score) and \textbf{anomalies-only F0.5} (the score that matters to an operator).
+
+Figure~\ref{fig:eda} shows one real anomaly and one rare event on the same channel. Figure~\ref{fig:durhist} shows the surprise in the data: real anomalies are usually \emph{longer} than rare events, not shorter, so a short time window is not the thing that makes them hard to catch.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/eda_examples.pdf}
+\vspace{-0.5em}
+\caption{A real anomaly (top) and a rare event (bottom) on the same channel. Both are shaded over the labeled window.}
+\label{fig:eda}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/eda_duration_hist.pdf}
+\vspace{-0.5em}
+\caption{Event length, in rows (18s each), on a log scale. Real anomalies skew longer than rare events.}
+\label{fig:durhist}
+\end{figure}
+
+We also use Mission 1 (58 channels, 30s resolution, 14 years) as an out-of-domain check: a genuinely different spacecraft, not a second draw from the same one.
+
+\section{Related work, in short}
+The ESA-ADB paper itself reports F0.5 $\leq$ 0.001 on real anomalies for every method it tried, on a fixed split with a label-tuned threshold, an easier setting than ours. We beat that ceiling by one to two orders of magnitude under a harder protocol, which says less about our skill and more about how open this problem still is. Industry practice (DLR's ATHMoS/ViDA, NASA/JPL mission operations) still leans on simple, explainable methods and expert review, not end-to-end deep learning, which matches what we find below. ECOD and COPOD, two strong classical baselines, score each channel's outlier-ness independently and then sum the scores; their own authors name a joint, copula-based score as future work. That is exactly what Section~\ref{sec:results} does.
+
+\section{Models}
+We group 37 model families into: classical statistics (per-channel k-sigma, PCA), state-space filters (Kalman, including three new extensions below), copula scores (new this round), tree ensembles (isolation forests, including a new drift-aware variant), forecasting models (ridge, gradient-boosted trees, LSTM), and gradient-trained deep models (autoencoders, a graph network, a transformer, contamination-robust variants of each). All of them see the same unfiltered, walk-forward data and the same alarm-budget threshold rule. Full detail, including every architecture's exact training recipe, is in the project's longer technical report.
+
+Two new model families drive most of this paper's results:
+
+\textbf{Copula score.} ECOD turns each channel's value into a rank (0 to 1) and sums the ranks' extremeness across channels, treating channels as independent. We instead turn the ranks into a joint score: map each rank to a standard normal quantile, then measure how far the whole row sits from a fitted correlation matrix (Gaussian copula), or from a heavier-tailed Student-t version of the same idea (t-copula). The correlation matrix is estimated from rank correlation and a robustness filter, so a few contaminating rows cannot wreck it.
+
+\textbf{Kalman extensions.} A plain Kalman filter already tracks each channel's own level and trend well. It cannot see when two channels stop moving \emph{together} the way they usually do. We add a joint Mahalanobis score on top of the same filter, either grouped by subsystem (block) or over all channels at once (global), plus a Huber-robust and a gated adaptive-noise variant.
+
+\section{Results on Mission 2}
+\label{sec:results}
+
+Table~\ref{tab:leaderboard} shows our top models on both metrics, each at its own best alarm budget. The best column value is in bold. The t-copula model is the new overall best at F0.5 = 0.160 on real anomalies, just ahead of its Gaussian version, both ahead of a 5-model rank-fusion ensemble that was the strongest model before this round.
+
+\begin{table}[!ht]
+\centering
+\scriptsize
+\caption{Mission 2 leaderboard. Macro F0.5, best budget per model. Bold = best in column.}
+\label{tab:leaderboard}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Model & All-events & Anomalies \\
+\midrule
+t-copula (new) & 0.263 & \textbf{0.160} \\
+Gaussian copula (new) & 0.316 & 0.152 \\
+5-model rank-fusion & 0.258 & 0.125 \\
+RoCA-lite & 0.149 & 0.114 \\
+Online isolation forest & 0.128 & 0.110 \\
+ECOD & 0.366 & 0.104 \\
+Isolation forest & 0.277 & 0.098 \\
+Adaptive Kalman (new) & 0.368 & 0.095 \\
+PCA reconstruction & 0.632 & 0.089 \\
+Drift-aware forest (new) & 0.403 & 0.089 \\
+Block Kalman (new) & 0.626 & 0.075 \\
+Matrix profile & 0.204 & 0.074 \\
+Plain Kalman filter & \textbf{0.704} & 0.070 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two patterns matter here. First, cheap, closed-form, training-free methods dominate; no gradient-trained deep model beats this top tier. Second, the two metrics disagree almost completely: the plain Kalman filter tops all-events (0.704) but sits near the bottom of the anomalies column, while the copula models trade some all-events score for a much better anomalies score. A model picked by the usual, rare-event-heavy metric would not be the model an operator actually wants.
+
+Every number above clears ESA-ADB's own 0.001 ceiling by 60 to 160 times, under a harder protocol than theirs. The problem is far from solved. At the best model's best budget, fewer than one in six alarms is a real anomaly.
+
+\section{Does Mission 2's winner still win on Mission 1?}
+\label{sec:mission1}
+
+This is the question most papers in this space skip. We checked ten models on Mission 1, a different spacecraft, same protocol. Figure~\ref{fig:slope} shows the result as a slope: left point is the Mission 2 score, right point is the Mission 1 score.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{figures/mission1_slope.pdf}
+\vspace{-0.5em}
+\caption{Ten models, anomalies-only F0.5, Mission 2 to Mission 1. Blue: Kalman family. Orange: copula family. Gray: everything else.}
+\label{fig:slope}
+\end{figure}
+
+The copula family, this paper's own best models, drop hard: the Gaussian copula falls from 0.152 to 0.043 (more than 3 times), the t-copula from 0.160 to 0.056 (almost 3 times). All three Kalman variants do the opposite: they score \emph{higher} on Mission 1 than on Mission 2. A 5-model rank-fusion ensemble improves slightly too. A training-free matrix profile detector, a drift-aware isolation forest, and a plain autoencoder each degrade somewhat, by 20\% to half.
+
+So this is not "the new best model has a generalization problem" in general. It is specific to the copula design. Our best guess: Mission 1 has 58 channels against Mission 2's 47, and the copula's correlation matrix, refit from scratch every month from one month of data, gets harder to estimate well as the channel count grows. The Kalman filters do not share this weakness, because each channel's own recursion stays independent; only the final score looks across channels. Table~\ref{tab:leaderboard}'s ranking should be read as Mission-2-specific until this is better understood.
+
+\section{A delayed-label experiment, and why one headline number was not stable}
+If a review board confirms real anomalies after some delay, can a model use that signal without breaking the zero-label-at-start rule? We built two mechanisms (PU-style, using every confirmed anomaly; active-style, using only alarms the model itself raised) and tested delays from 1 to 6 months. A code bug first made a 3-month delay look like the best setting; once fixed, a 6-month delay was the best, more than 3 times the no-feedback baseline.
+
+We then reran the 6-month setting with a second random seed, specifically because our own first draft of this paper flagged the result as unconfirmed. The qualitative finding held (a long delay beats a short one or none), but the exact number did not: F0.5 = 0.068 at the first seed, 0.039 at the second, a 43\% swing. We report both rather than picking the better-looking one.
+
+\section{A diagnosed negative result: why RoCA (full) barely detects anomalies}
+RoCA-lite, a simple one-class contrastive autoencoder, is one of our strongest models (0.114). RoCA-full, the same loss function on the paper's actual TCN plus sequence-to-sequence LSTM backbone, collapses to F0.5 = 0.002 on anomalies, despite reasonable all-events scores. We first confirmed the scores are not a dead, collapsed representation; they have real variance. We then checked, directly, whether a real anomaly's score ranks near the top of its month. It does: in one test case, a short anomaly's rows sit at the 99.8th percentile of that month's scores, just short of the literal maximum. An ordinary noisy spike elsewhere in the same month outscores it by a hair. With an alarm budget as tight as 20 alarms across roughly 150{,}000 rows, "just short of the maximum" is not good enough. RoCA-lite, which scores each row directly instead of pooling a 24-row window through three max-pool layers, does not share this narrow margin. This is a real architectural limitation of the window-pooled design, not a bug, and not evidence against the row-level version of the same idea.
+
+\section{Limitations}
+\begin{itemize}
+\item Most numbers are single-seed. Deep models in this catalog have shown more than 15 times seed variance on the anomalies-only metric before; treat any single-seed number here as one draw.
+\item Mission 1 checks cover 10 of 37 model families. RoCA-lite and the online isolation forest, two of this paper's own strong Mission 2 models, are still untested out of domain.
+\item The delayed-label result is now known to be seed-sensitive at the one delay value we checked twice. A finer delay grid, at both seeds, is the clear next step.
+\item Our copula-vs-Kalman explanation for Mission 1 (channel count, correlation re-estimation cost) is a hypothesis, not yet directly tested.
+\end{itemize}
+
+\balance
+\section{Conclusion}
+Under the strictest protocol we could build (fully online, fully unsupervised, scored on real anomalies specifically), cheap and simple methods still win. A new joint copula score is this round's best single model, and a new joint Kalman score closes a real blind spot in an already-strong baseline. But the copula family's headline result does not survive a move to a second spacecraft, while the Kalman family's does, and even improves. That split, not the leaderboard alone, is this paper's main finding: a model that wins on one spacecraft's labeled history is not automatically a model you should trust on the next one, and which architecture you picked decides how much that matters.
+
+{\scriptsize
+\section*{References}
+\begin{enumerate}[leftmargin=1.1em,itemsep=0pt]
+\item Kotowski et al. European Space Agency Benchmark for Anomaly Detection in Satellite Telemetry (ESA-ADB). arXiv:2406.17826, 2024.
+\item Li, Zhao, Hu, Botta, Ionescu, Chen. ECOD: Unsupervised Outlier Detection Using Empirical CDFs. IEEE TKDE, arXiv:2201.00382, 2022.
+\item Mou et al. RoCA: One-Class and Negative-Free Contrastive Learning for Robust Anomaly Detection. arXiv:2503.18385, 2025.
+\item Qiu, Li, Kloft, Rudolph, Mandt. Latent Outlier Exposure for Anomaly Detection with Contaminated Data. ICML, arXiv:2202.08088, 2022.
+\item Leveni, Weigert Mendes, Bhargava, Olivares. Online Isolation Forest. ICML, 2024.
+\item Li, Nair, Wang. Adaptive Drift Detection with Auto-Ensemble for Imbalanced Data Streams. Algorithms 18(6):359, 2025.
+\item Ruckdeschel, Spangl, Pupashenko. Robust Kalman Tracking and Smoothing with Propagating and Non-Propagating Outliers. Statistical Papers 55(1), arXiv:1204.3358, 2014.
+\item Deng, Hooi. Graph Neural Network-Based Anomaly Detection in Multivariate Time Series. AAAI, 2021.
+\item Xu, Wu, Wang, Long. Anomaly Transformer. ICLR, arXiv:2110.02642, 2022.
+\end{enumerate}
+}
+\end{document}
